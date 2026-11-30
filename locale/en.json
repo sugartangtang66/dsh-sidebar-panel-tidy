@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "title": "Sidebar and settings tidy",
+    "description": "Folds the sidebar panel entries into one collapsible checklist in the More menu, and groups the settings rail into Official and Plugins blocks; drag a row in the rail to reorder it inside its block (Alt+Up / Alt+Down works too)."
+  },
+  "tidy": {
+    "heading": "Panel entries",
+    "shownGroup": "Shown",
+    "hiddenGroup": "Tucked away",
+    "expand": "Show the panel entries",
+    "collapse": "Hide the panel entries",
+    "hide": "Tuck this entry out of the sidebar",
+    "show": "Show this entry in the sidebar",
+    "pluginPanel": "Plugins",
+    "officialGroup": "Official",
+    "pluginGroup": "Plugins",
+    "dragHint": "Drag to reorder inside its group (Alt+Up / Alt+Down also works)"
+  }
+}

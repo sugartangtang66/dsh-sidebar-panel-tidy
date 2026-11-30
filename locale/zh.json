@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "title": "侧栏与设置收纳",
+    "description": "把侧栏「更多」菜单里的面板入口收成一组可折叠清单，并消除官方「已收起入口」列表带来的重复区块；设置面板左侧的板块按「官方 / 插件」分组，直接在左栏拖动即可在本组内调整顺序（也支持 Alt+↑ / Alt+↓）。"
+  },
+  "tidy": {
+    "heading": "入口收纳",
+    "shownGroup": "显示中",
+    "hiddenGroup": "已收起",
+    "expand": "展开入口收纳",
+    "collapse": "收起入口收纳",
+    "hide": "把这个入口从侧栏收起",
+    "show": "把这个入口放回侧栏",
+    "pluginPanel": "插件",
+    "officialGroup": "官方",
+    "pluginGroup": "插件",
+    "dragHint": "拖动可在本组内排序（聚焦后 Alt+↑ / Alt+↓ 也行）"
+  }
+}
