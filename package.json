@@ -1,7 +1,7 @@
 {
   "name": "dsh-sidebar-panel-tidy",
-  "version": "1.5.0",
-  "description": "Fold DSH sidebar panel entries into one collapsible checklist and group the settings rail into Official / Plugins blocks.",
+  "version": "1.7.1",
+  "description": "Folds the sidebar panel entries, sidebar footer actions and input-bar plugin buttons into collapsible checklists, and groups the settings rail into Official and Plugins blocks with drag-to-reorder.",
   "type": "module",
   "license": "MIT",
   "author": "sugartangtang66",
@@ -18,7 +18,20 @@
     "dsh-plugin",
     "deepseek-harness",
     "sidebar",
-    "ui"
+    "sidebar-panel",
+    "ui",
+    "tidy",
+    "collapse",
+    "fold",
+    "declutter",
+    "composer",
+    "input-bar",
+    "settings-nav",
+    "收纳",
+    "整理",
+    "折叠",
+    "侧栏",
+    "插件按钮"
   ],
   "exports": {
     ".": "./index.js",

@@ -1,30 +1,36 @@
 # dsh-sidebar-panel-tidy
 
-把 DeepSeek Harness（DSH）的侧栏与设置面板收拾干净：侧栏「更多」菜单里的面板入口收成**一组可折叠清单**，设置面板左栏按**官方 / 插件**分组，组内可直接拖动排序。
+把 DeepSeek Harness（DSH）里越堆越多的入口收起来：侧栏「更多」菜单里的插件面板、侧栏底部那一行动作、以及输入框下面那一排插件按钮，各收成**一份可折叠清单**；设置面板左栏按**官方 / 插件**分组，组内还能拖动排序。
 
-> A DSH client plugin that folds the sidebar panel entries into one collapsible checklist and groups the settings rail into Official / Plugins blocks with drag-to-reorder.
+装得越多越乱的时候，这三处最能腾出空间；而且以后新装的插件会**自动**进到收纳里，不用回来改配置。
 
-## 功能
+> A DSH client plugin that folds the sidebar's plugin panels, sidebar footer actions and the input bar's plugin buttons into collapsible checklists, and groups the settings rail into Official / Plugins blocks with drag-to-reorder. New plugin entries fold automatically.
 
-**侧栏入口收纳**
+## 三个功能
 
-- 侧栏「更多」菜单里只保留一个「入口收纳 n/m」折叠行，展开后分成「显示中」和「已收起」两组。
-- 每个面板入口一行开关，收起后不再占侧栏位置，随时可以放回。
-- 接管官方原生「已收起入口」列表，菜单里不再出现两份重复且互相打架的区块。
+### 1. 侧栏「更多」：面板入口收纳成一列
 
-**设置左栏分组与排序**
+![侧栏入口收纳](docs/screenshots/sidebar-fold.png)
 
-- 设置面板左侧的板块按「官方 / 插件」分组，两组之间有分组标题。
-- 在左栏直接拖动某一行即可在**本组内**调整顺序，也可以聚焦后按 `Alt+↑` / `Alt+↓`。
-- 组别边界固定，拖动不会把官方板块混进插件区。
+- 「更多」菜单里只剩一个「入口收纳 n/m」折叠行，展开后分「显示中」和「已收起」两组，每个入口一个勾选框。
+- 勾掉的行从侧栏隐藏，随时勾回来；本插件自己的「更多」菜单里不再重复出现第二条清单。
+- 侧栏底部的动作行（如远程主机入口）不是面板，也一并收进同一份清单，点名称就能打开原面板。
+- **兼容**：清单是按插件注册的槽位实时读出来的，插件新增、更新、改名后新入口会自己出现在清单里，插件本体不需要任何改动。
 
-所有状态都存在浏览器 `localStorage`，无需后端、无需配置文件：
+### 2. 设置面板左栏：官方 / 插件分组 + 拖动排序
 
-| 键 | 作用 |
-| --- | --- |
-| `dsh.sidebar-panel-tidy.hidden` | 已收起的面板入口 id |
-| `dsh.sidebar-panel-tidy.open` | 入口收纳区是否展开 |
-| `dsh.sidebar-panel-tidy.settings-order` | 设置左栏的组内顺序 |
+- 设置左栏分「官方」和「插件」两组，两组之间有分组标题（可关掉）。
+- 左栏里直接拖动某一行即可在**本组内**调整顺序，也可以聚焦后按 `Alt+↑` / `Alt+↓`；组别边界固定，拖不过去。
+- 排序只改视觉顺序，不改 DOM 顺序，键盘 `Tab` 顺序仍是 DSH 原本的顺序；随时可以恢复默认。
+
+### 3. 输入框：插件按钮折叠成一个 `⋯`
+
+- 输入框下面那一排插件按钮（例如「AI 控制电脑」「记忆 · 智能」「暂停会话」等）收进一个 `⋯` 按钮，数字是收起的数量。
+- 点 `⋯` 所有按钮原位展开、原生可点（不是代理点击，也不搬位置）；再点一次收回。
+- `⋯` 贴在发送按钮一侧，展开和收起时它自己不移动。
+- **兼容**：新插件往输入框加按钮，会自动计入折叠，不需要更新本插件；找不到输入框结构时**什么都不藏**（fail-open），避免把按钮藏没。
+
+> 输入框三个核心按钮（附件 `+`、权限、模型、发送）不归插件管，本插件也不碰。
 
 ## 安装
 
@@ -53,16 +59,28 @@ dsh plugin --profile desktop remove dsh-sidebar-panel-tidy
 
 > 本插件最初以 `@local/sidebar-panel-tidy` 在本地开发。如果你机器上还留着那一份，请先卸载它再装这一份，两者模块 id 不同、同时启用会重复注入。
 
+## 状态存在哪
+
+全部存在浏览器 `localStorage`，无需后端、无需配置文件：
+
+| 键 | 作用 |
+| --- | --- |
+| `dsh.sidebar-panel-tidy.hidden` | 已收起的面板入口 id |
+| `dsh.sidebar-panel-tidy.open` | 入口收纳区是否展开 |
+| `dsh.sidebar-panel-tidy.settings-order` | 设置左栏的组内顺序 |
+| `dsh.sidebar-panel-tidy.composer-open` | 输入框的 `⋯` 是否处于展开态 |
+
 ## 兼容性
 
 - DSH `0.2.x`，客户端插件（client-only：`index.js` 是空的 Host 壳，只为让 Loader 能挂载并在插件管理里列出）。
 - 不引入任何第三方运行时依赖，`require('react')` 由宿主提供。
-- 设置左栏的排序是用 flex `order` 画的，不改 React 的 DOM 顺序，所以键盘 Tab 顺序仍是 DSH 原本的顺序。
+- 收纳靠的是 DSH 自己声明出来的槽位（`sidebar.panellist`、`conversation.input.left` / `.right`），不是类名哈希或条目序号；结构对不上时不动任何东西。
+- 所有改动都是可逆的样式与 `localStorage`，不回写 DSH 文件。
 
 ## 实现说明
 
 - `cordis.patch.yml` 往组合里插入一行 `sidebar-panel-tidy`。
-- `client.js` 注入 `sidebar.panellist` 槽位接管「更多」菜单的面板清单，并读取 `settings.section` 账本给设置左栏的既有单元格画 `order`。
+- `client.js` 注入 `sidebar.panellist` 槽位接管「更多」菜单的面板清单，读取 `settings.section` 账本给设置左栏的既有单元格画 `order`，并在输入框的 `⋯` 位置上挂一个折叠开关。
 - 语言文案内嵌在 `client.js`，`locale/*.json` 提供插件管理里显示的名称与简介（中/英）。
 
 ## License

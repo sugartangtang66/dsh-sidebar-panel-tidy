@@ -44,6 +44,22 @@
  * plugin block. Reordering happens on the rail itself: drag a row (dots show on
  * hover) to move it inside its block, or focus it and press Alt+Up/Alt+Down.
  * There is no settings page of our own; the saved order is the whole state.
+ *
+ * Version 1.6 also tidies footer actions, which are not `sidebar.panellist`
+ * registrations: `ds-harness-remote` paints its entry into
+ * `sidebar.footer.action` as `<span class="dshRemoteSidebarEntry">`, so the
+ * panel hider could never see it. A footer item is now a synthetic row in the
+ * same checklist — hiding writes a stylesheet rule for the span, and picking
+ * the row clicks the button inside it (a hidden button still dispatches).
+ *
+ * Version 1.7 folds the composer's plugin buttons. The input bar keeps the
+ * core seats (`+`, permission, model, send) in the conversation app; plugins
+ * add their buttons through `conversation.input.left` / `.right`, which the
+ * app declares as `<div data-slot="…" style="display:contents">` with every
+ * entry as a direct child. Folding is one stylesheet rule on those children,
+ * so nothing is removed and nothing is proxied: the "…" button expands by
+ * dropping the rule, and every entry is native again. A plugin shipped later
+ * registers into the same anchors, so it is folded the day it appears.
  */
 
 window.__ModuleLoader__.load({
@@ -60,6 +76,28 @@ window.__ModuleLoader__.load({
     /** Legacy flag from 1.1, which hid "the first panel row" by DOM order. */
     const LEGACY_TUCK_KEY = 'dsh.sidebar-panel-tidy.plugins-tucked';
     const PLUGINS_ID = 'plugins';
+
+    /**
+     * 1.6 tucks footer actions too. `sidebar.footer.action` is a separate slot
+     * from `sidebar.panellist`, so the panel hider never sees these entries.
+     * ds-harness-remote paints its entry as
+     * `<span class="dshRemoteSidebarEntry"><button class="dshRemoteModeButton">`,
+     * which is a stable, hand-written class (not a CSS-module hash), so this
+     * half can hide the span and, when the row is picked, click the button
+     * inside it — a click on a `display:none` button still fires.
+     * `.isAccountRow` is the Compact variant portalled into the account row;
+     * it is left alone, because hiding it would remove the only entry.
+     */
+    const FOOTER_ITEMS = [
+      {
+        id: 'footer:ds-harness-remote',
+        wrap: '.dshRemoteSidebarEntry:not(.isAccountRow)',
+        button: '.dshRemoteSidebarEntry .dshRemoteModeButton',
+        labelKey: 'remoteEntry',
+      },
+    ];
+    /** Seed flag: footer items start tucked away, once. */
+    const FOOTER_SEED_KEY = 'dsh.sidebar-panel-tidy.footer-seeded';
 
     /** Settings rail layout state (1.5). */
     const SETNAV_SLOT = 'settings.section';
@@ -90,9 +128,12 @@ window.__ModuleLoader__.load({
         hide: 'Tuck this entry out of the sidebar',
         show: 'Show this entry in the sidebar',
         pluginPanel: 'Plugins',
+        remoteEntry: 'Remote host',
         officialGroup: 'Official',
         pluginGroup: 'Plugins',
         dragHint: 'Drag to reorder inside its group (Alt+Up / Alt+Down also works)',
+        composerExpand: 'Show the buttons plugins put in the input bar',
+        composerCollapse: 'Fold the plugin buttons back into the input bar',
       },
       zh: {
         heading: '入口收纳',
@@ -103,9 +144,12 @@ window.__ModuleLoader__.load({
         hide: '把这个入口从侧栏收起',
         show: '把这个入口放回侧栏',
         pluginPanel: '插件',
+        remoteEntry: '远程主机',
         officialGroup: '官方',
         pluginGroup: '插件',
         dragHint: '拖动可在本组内排序（聚焦后 Alt+↑ / Alt+↓ 也行）',
+        composerExpand: '展开输入框里的插件按钮',
+        composerCollapse: '收起输入框里的插件按钮',
       },
     };
 
@@ -319,6 +363,11 @@ window.__ModuleLoader__.load({
           const row = 'button[class*="_panelRow"]:not([class*="_moreAnchor"])[aria-label="' + cssEscape(label) + '"]';
           rules.push('nav[class*="_panelList"] ' + row + ',' + row + '{display:none !important;}');
         }
+        const tucked = readHidden();
+        for (const item of FOOTER_ITEMS) {
+          if (tucked.indexOf(item.id) === -1) continue;
+          rules.push(item.wrap + '{display:none !important;}');
+        }
         const next = rules.join('\n');
         if (next === written) return;
         written = next;
@@ -354,7 +403,26 @@ window.__ModuleLoader__.load({
           }),
         );
         migrateLegacy(entries);
+        seedFooterOnce();
         paint();
+      }
+
+      /**
+       * Footer actions mount independently of the panellist slot, so the first
+       * refresh that sees one can tuck it. Runs once; the checkbox owns the
+       * choice afterwards.
+       */
+      function seedFooterOnce() {
+        if (readFlag(FOOTER_SEED_KEY)) return;
+        let present = false;
+        try {
+          present = FOOTER_ITEMS.some((item) => document.querySelector(item.wrap) !== null);
+        } catch {
+          present = false;
+        }
+        if (present === false) return;
+        for (const item of FOOTER_ITEMS) setShown(item.id, false);
+        writeFlag(FOOTER_SEED_KEY, true);
       }
 
       /** 1.1 hid "the first panel row" by DOM order; move that to a real id. */
@@ -499,6 +567,257 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
      * nav lives inside the settings shell's portal (query by the dialog marker),
      * so the DOM is found rather than handed over by a slot.
      */
+    /* --------------------------------------------------------------- 1.7 --
+     * Composer tidy. Plugins that add buttons to the input bar register into
+     * `conversation.input.left` or `conversation.input.right`; the core seats
+     * (`+`, permission, model, send) belong to the conversation app and sit
+     * outside those anchors.
+     *
+     * The anchors are declared slots, so the renderer paints them as
+     * `<div data-slot="…" style="display:contents">` with one DOM node per
+     * entry. Folding is therefore a single descendant rule on the anchors'
+     * direct children. Expanding removes the rule: every entry is again the
+     * plugin's own element, at its own place, clickable — no proxy click, no
+     * repaired popover anchor, nothing that a plugin update can invalidate.
+     *
+     * The fold only ever turns on when the anchors are found *and* at least
+     * one foreign child is counted, so a future app release that renames or
+     * restructures the anchors fails open (nothing is hidden) instead of
+     * swallowing every button with no way back.
+     */
+
+    /** Slots that collect the composer buttons plugins add. */
+    const COMPOSER_SLOTS = ['conversation.input.left', 'conversation.input.right'];
+    /**
+     * Where the toggle itself sits. The input bar's trailing group is pinned to
+     * the right edge, but the model trigger sits inside it and narrows (down to
+     * an icon) when the row runs out of room — anything registered in
+     * `conversation.input.right` is to the left of that trigger, so folding the
+     * row in and out drags it sideways. `conversation.input.activity` is the
+     * single seat between the model trigger and Send, so a button there keeps
+     * its distance to Send in both states. Fall back to the right seat when the
+     * activity seat is not declared or already taken.
+     */
+    const COMPOSER_SEAT = 'conversation.input.activity';
+    const COMPOSER_SEAT_FALLBACK = 'conversation.input.right';
+    /** Expanded state; absent means folded away. */
+    const COMPOSER_OPEN_KEY = 'dsh.sidebar-panel-tidy.composer-open';
+    /** Marks our own button so the fold rule spares it. */
+    const COMPOSER_OWN = 'dsh-tidy-own';
+
+    const COMPOSER_FOLD_CSS = COMPOSER_SLOTS.map(
+      (slot) => `[data-slot="${slot}"] > :not(.${COMPOSER_OWN}) { display: none !important; }`,
+    ).join('\n');
+
+    const COMPOSER_BTN_CSS = `
+.dsh-tidy-own.dsh-tidy-composer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  min-width: 30px;
+  padding: 0 7px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.dsh-tidy-own.dsh-tidy-composer:hover {
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l2);
+}
+.dsh-tidy-own.dsh-tidy-composer[data-open="true"] {
+  color: var(--dsw-alias-brand-primary);
+  border-color: var(--dsw-alias-brand-primary);
+}
+.dsh-tidy-own.dsh-tidy-composer-count { font-variant-numeric: tabular-nums; }
+`;
+
+    /**
+     * Keeps one fold rule in <head> and reports how many foreign entries sit in
+     * the composer anchors. The count is also the fold's own safety check: the
+     * rule is written only while it is positive.
+     */
+    const createComposerTidy = () => {
+      let foldEl = null;
+      let skinEl = null;
+      let observer = null;
+      let timer = 0;
+      let retries = [];
+      let folded = true;
+      let count = 0;
+      let signature = '';
+      const listeners = new Set();
+
+      const containers = () => {
+        const found = [];
+        if (typeof document === 'undefined') return found;
+        for (const slot of COMPOSER_SLOTS) {
+          const el = document.querySelector('[data-slot="' + slot + '"]');
+          if (el !== null) found.push(el);
+        }
+        return found;
+      };
+
+      /** Entries are the anchors' direct children; ours carries the own class. */
+      const countForeign = () => {
+        let total = 0;
+        for (const container of containers()) {
+          for (const child of container.children) {
+            if (child.classList === undefined || child.classList.contains(COMPOSER_OWN)) continue;
+            total += 1;
+          }
+        }
+        return total;
+      };
+
+      const emit = () => {
+        for (const cb of listeners) {
+          try {
+            cb();
+          } catch {
+            /* one listener must not break the paint for the others */
+          }
+        }
+      };
+
+      const writeFold = () => {
+        if (foldEl === null) return;
+        const next = folded && count > 0 ? COMPOSER_FOLD_CSS : '';
+        if (foldEl.textContent !== next) foldEl.textContent = next;
+      };
+
+      const getState = () => ({ count, open: !folded });
+
+      const paint = () => {
+        count = countForeign();
+        writeFold();
+        const next = (folded ? 'folded:' : 'open:') + count;
+        if (next !== signature) {
+          signature = next;
+          emit();
+        }
+      };
+
+      const toggle = () => {
+        folded = !folded;
+        writeFlag(COMPOSER_OPEN_KEY, !folded);
+        writeFold();
+        paint();
+      };
+
+      const start = () => {
+        if (typeof document === 'undefined' || document.head === null) return;
+        folded = !readFlag(COMPOSER_OPEN_KEY);
+        foldEl = document.createElement('style');
+        foldEl.dataset.plugin = 'sidebar-panel-tidy';
+        foldEl.dataset.tidyRules = 'composer-fold';
+        document.head.appendChild(foldEl);
+        skinEl = document.createElement('style');
+        skinEl.dataset.plugin = 'sidebar-panel-tidy';
+        skinEl.dataset.tidyRules = 'composer-skin';
+        skinEl.textContent = COMPOSER_BTN_CSS;
+        document.head.appendChild(skinEl);
+        paint();
+        const schedule = () => {
+          if (timer !== 0) return;
+          timer = window.setTimeout(() => {
+            timer = 0;
+            paint();
+          }, 120);
+        };
+        try {
+          observer = new MutationObserver(() => {
+            // Cheap gate: one selector per anchor and batch, outside the tidy.
+            if (containers().length > 0) schedule();
+          });
+          observer.observe(document.body, { childList: true, subtree: true });
+        } catch {
+          observer = null;
+        }
+        // The composer mounts with a session, after this bundle has applied.
+        retries = [0, 60, 250, 800, 2000, 4000, 8000].map((delay) => window.setTimeout(paint, delay));
+      };
+
+      const dispose = () => {
+        if (observer !== null) observer.disconnect();
+        observer = null;
+        for (const handle of retries) window.clearTimeout(handle);
+        retries = [];
+        if (timer !== 0) window.clearTimeout(timer);
+        timer = 0;
+        if (foldEl !== null) foldEl.remove();
+        foldEl = null;
+        if (skinEl !== null) skinEl.remove();
+        skinEl = null;
+        listeners.clear();
+      };
+
+      return {
+        start,
+        dispose,
+        paint,
+        toggle,
+        getState,
+        subscribe(cb) {
+          listeners.add(cb);
+          return () => {
+            listeners.delete(cb);
+          };
+        },
+      };
+    };
+
+    const makeComposerButton = (ctx, tidy) =>
+      function ComposerTidyButton() {
+        const [revision, setRevision] = React.useState(0);
+        React.useEffect(() => {
+          const off = ctx.locale.subscribe(() => setRevision((value) => value + 1));
+          return () => {
+            if (typeof off === 'function') off();
+          };
+        }, []);
+        const [state, setState] = React.useState(() => tidy.getState());
+        React.useEffect(() => {
+          const off = tidy.subscribe(() => setState(tidy.getState()));
+          setState(tidy.getState());
+          return off;
+        }, []);
+        if (state.count === 0) return null;
+        const t = ctx.locale.bind(NS);
+        const label = t(state.open ? 'composerCollapse' : 'composerExpand') + ' · ' + state.count;
+        return h(
+          'button',
+          {
+            type: 'button',
+            className: 'dsh-tidy-own dsh-tidy-composer',
+            'data-open': state.open ? 'true' : 'false',
+            title: label,
+            'aria-label': label,
+            onClick(event) {
+              event.preventDefault();
+              event.stopPropagation();
+              tidy.toggle();
+            },
+          },
+          h(
+            'svg',
+            { viewBox: '0 0 16 16', width: 14, height: 14, 'aria-hidden': true },
+            h('circle', { cx: 3.6, cy: 8, r: 1.2, fill: 'currentColor' }),
+            h('circle', { cx: 8, cy: 8, r: 1.2, fill: 'currentColor' }),
+            h('circle', { cx: 12.4, cy: 8, r: 1.2, fill: 'currentColor' }),
+          ),
+          h('span', { className: 'dsh-tidy-composer-count' }, String(state.count)),
+        );
+      };
+
     const createNavTidy = (ctx) => {
       let styleEl = null;
       let listEl = null;
@@ -861,6 +1180,29 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
         const onDismiss = props.onDismiss;
         const onPinnedChange = props.onPinnedChange;
         const entries = listEntries(props);
+        /** Footer actions exist in the DOM, not in a slot ledger; probe them. */
+        const footerPresentKey = FOOTER_ITEMS.map((item) => {
+          try {
+            return typeof document !== 'undefined' && document.querySelector(item.wrap) !== null ? '1' : '0';
+          } catch {
+            return '0';
+          }
+        }).join('');
+        const footerEntries = FOOTER_ITEMS.filter((item, index) => footerPresentKey[index] === '1').map(
+          (item) => ({ id: item.id, label: t(item.labelKey) }),
+        );
+        const allEntries = entries.concat(footerEntries);
+
+        // Footer items start tucked away so the footer keeps its shipped seats;
+        // the seed runs once, then the checkbox owns the choice.
+        React.useEffect(() => {
+          if (readFlag(FOOTER_SEED_KEY)) return;
+          if (footerPresentKey.indexOf('1') === -1) return;
+          for (const item of FOOTER_ITEMS) setShown(item.id, false);
+          writeFlag(FOOTER_SEED_KEY, true);
+          hider.refresh();
+          bump((n) => n + 1);
+        }, [footerPresentKey]);
         const hidden = readHidden();
         const isShown = (id) => hidden.indexOf(id) === -1;
         const expanded = readFlag(OPEN_KEY);
@@ -896,7 +1238,9 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
         const toggle = (id) => {
           const shown = isShown(id);
           setShown(id, !shown);
-          if (typeof onPinnedChange === 'function') onPinnedChange(id, true);
+          if (FOOTER_ITEMS.some((item) => item.id === id) === false && typeof onPinnedChange === 'function') {
+            onPinnedChange(id, true);
+          }
           hider.refresh();
           bump((n) => n + 1);
         };
@@ -911,6 +1255,18 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
         };
 
         const open = (id) => {
+          const footer = FOOTER_ITEMS.find((item) => item.id === id);
+          if (footer !== undefined) {
+            // The real button still lives in the footer lane; drive it directly.
+            try {
+              const button = typeof document !== 'undefined' ? document.querySelector(footer.button) : null;
+              if (button !== null && typeof button.click === 'function') button.click();
+            } catch {
+              /* the footer entry is gone: nothing to open */
+            }
+            if (typeof onDismiss === 'function') onDismiss();
+            return;
+          }
           if (typeof onDismiss === 'function') onDismiss();
           if (typeof onOpen === 'function') onOpen(id);
         };
@@ -966,8 +1322,8 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
           );
 
         const labelOf = (entry) => (entry.id === PLUGINS_ID ? t('pluginPanel') : entry.label);
-        const shownEntries = entries.filter((entry) => isShown(entry.id));
-        const hiddenEntries = entries.filter((entry) => !isShown(entry.id));
+        const shownEntries = allEntries.filter((entry) => isShown(entry.id));
+        const hiddenEntries = allEntries.filter((entry) => !isShown(entry.id));
 
         const renderGroup = (title, key, rows) =>
           rows.length === 0
@@ -1054,7 +1410,7 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
           // late passes cover startup ordering; the subscriptions cover the rest.
           const retries = [];
           if (typeof window !== 'undefined') {
-            for (const delay of [0, 60, 250, 800, 2000]) {
+            for (const delay of [0, 60, 250, 800, 2000, 4000, 8000]) {
               retries.push(window.setTimeout(() => hider.refresh(), delay));
             }
           }
@@ -1113,6 +1469,36 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
             navTidy.dispose();
           };
         }, 'sidebar-panel-tidy: settings navigation');
+
+        const composerTidy = createComposerTidy();
+        const ComposerButton = makeComposerButton(ctx, composerTidy);
+
+        ctx.effect(() => {
+          composerTidy.start();
+          return () => composerTidy.dispose();
+        }, 'sidebar-panel-tidy: composer tidy');
+
+        // One toggle, in the seat right before Send. The activity seat is
+        // single, so it is taken only while it is still free; otherwise the
+        // button falls back to the right seat (where it used to live).
+        let composerSeat = '';
+        const takeComposerSeat = (slot) => {
+          if (composerSeat !== '') return null;
+          let entries;
+          try {
+            entries = ctx.slots.entriesOfSlot(slot);
+          } catch {
+            entries = undefined;
+          }
+          if (Array.isArray(entries) && entries.length > 0) return null;
+          composerSeat = slot;
+          return ctx.slots.register(
+            { name: slot, id: 'sidebar-panel-tidy', order: 900, locale: NS },
+            ComposerButton,
+          );
+        };
+        ctx.slots.inject(COMPOSER_SEAT, () => takeComposerSeat(COMPOSER_SEAT));
+        ctx.slots.inject(COMPOSER_SEAT_FALLBACK, () => takeComposerSeat(COMPOSER_SEAT_FALLBACK));
 
         ctx.slots.inject('sidebar.panellist.actions', () =>
           ctx.slots.register(
