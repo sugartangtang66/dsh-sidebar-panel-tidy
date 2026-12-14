@@ -1,6 +1,6 @@
 {
   "name": "dsh-sidebar-panel-tidy",
-  "version": "1.7.1",
+  "version": "1.8.0",
   "description": "Folds the sidebar panel entries, sidebar footer actions and input-bar plugin buttons into collapsible checklists, and groups the settings rail into Official and Plugins blocks with drag-to-reorder.",
   "type": "module",
   "license": "MIT",

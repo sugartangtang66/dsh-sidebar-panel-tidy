@@ -60,6 +60,24 @@
  * so nothing is removed and nothing is proxied: the "…" button expands by
  * dropping the rule, and every entry is native again. A plugin shipped later
  * registers into the same anchors, so it is folded the day it appears.
+ *
+ * Version 1.8 adapts to the 0.3.0 slot renderer, which changed two things this
+ * half depends on:
+ *
+ * - List anchors no longer put entries directly into the anchor: each one is
+ *   wrapped in `<div data-slot-item style="display:contents">`. The 1.7 rule
+ *   `[data-slot] > :not(own)` therefore matched that wrapper and hid the entry
+ *   holding this plugin's own toggle — the fold closed on first paint with
+ *   nothing left to open it, so the composer buttons stayed gone. The rule now
+ *   spares the wrapper that carries our button (`:not(:has(.dsh-tidy-own))`,
+ *   with the class also stamped on the wrapper as a fallback), and it applies
+ *   only while the toggle is actually on screen, so a shell that cannot host
+ *   the toggle degrades to "no fold" instead of "no buttons".
+ * - The bar renders `input.left`, then `input.right`, then `input.activity`.
+ *   Since 1.7 the toggle preferred `conversation.input.activity` but fell back
+ *   to `input.right`, and a shared "first caller wins" flag meant the earlier
+ *   anchor always won — the toggle never reached the seat it was designed for.
+ *   The fallback now yields whenever the activity seat is declared and free.
  */
 
 window.__ModuleLoader__.load({
@@ -602,11 +620,18 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
     const COMPOSER_SEAT_FALLBACK = 'conversation.input.right';
     /** Expanded state; absent means folded away. */
     const COMPOSER_OPEN_KEY = 'dsh.sidebar-panel-tidy.composer-open';
-    /** Marks our own button so the fold rule spares it. */
+    /** Marks our own button (and the entry wrapping it) so the fold rule spares it. */
     const COMPOSER_OWN = 'dsh-tidy-own';
 
+    /**
+     * Since 0.3.0 the renderer wraps every list entry in a `[data-slot-item]`
+     * element (`display: contents`), so an entry is no longer the anchor's own
+     * child: the rule has to spare the wrapper that *holds* our button too, or
+     * folding would hide the toggle together with the buttons it folds.
+     */
     const COMPOSER_FOLD_CSS = COMPOSER_SLOTS.map(
-      (slot) => `[data-slot="${slot}"] > :not(.${COMPOSER_OWN}) { display: none !important; }`,
+      (slot) =>
+        `[data-slot="${slot}"] > :not(.${COMPOSER_OWN}):not(:has(.${COMPOSER_OWN})) { display: none !important; }`,
     ).join('\n');
 
     const COMPOSER_BTN_CSS = `
@@ -666,12 +691,35 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
         return found;
       };
 
-      /** Entries are the anchors' direct children; ours carries the own class. */
+      /** True for the entry that holds our toggle: the button itself, or its wrapper. */
+      const holdsOwn = (el) => {
+        if (el.classList !== undefined && el.classList.contains(COMPOSER_OWN)) return true;
+        return typeof el.querySelector === 'function' && el.querySelector('.' + COMPOSER_OWN) !== null;
+      };
+
+      /**
+       * Stamps our own class on the entry holding the toggle, whichever layout
+       * the shell uses. The fold rule's `:has()` covers the wrapper on its own;
+       * the class keeps the count honest and keeps folding correct if a shell
+       * drops `:has()` support.
+       */
+      const markOwn = () => {
+        for (const container of containers()) {
+          for (const child of container.children) {
+            if (child.classList === undefined) continue;
+            if (holdsOwn(child)) child.classList.add(COMPOSER_OWN);
+            else child.classList.remove(COMPOSER_OWN);
+          }
+        }
+      };
+
+      /** Foreign entries in the anchors; ours (and empty placeholders) never count. */
       const countForeign = () => {
         let total = 0;
         for (const container of containers()) {
           for (const child of container.children) {
             if (child.classList === undefined || child.classList.contains(COMPOSER_OWN)) continue;
+            if (child.matches !== undefined && child.matches('[data-slot-item]:empty')) continue;
             total += 1;
           }
         }
@@ -688,15 +736,24 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
         }
       };
 
+      /**
+       * The fold may only hide entries while its own toggle is on screen:
+       * without that guard a shell where the seat is unavailable would fold
+       * the buttons away with nothing left to unfold them.
+       */
+      const togglePresent = () =>
+        typeof document !== 'undefined' && document.querySelector('.dsh-tidy-composer') !== null;
+
       const writeFold = () => {
         if (foldEl === null) return;
-        const next = folded && count > 0 ? COMPOSER_FOLD_CSS : '';
+        const next = folded && count > 0 && togglePresent() ? COMPOSER_FOLD_CSS : '';
         if (foldEl.textContent !== next) foldEl.textContent = next;
       };
 
       const getState = () => ({ count, open: !folded });
 
       const paint = () => {
+        markOwn();
         count = countForeign();
         writeFold();
         const next = (folded ? 'folded:' : 'open:') + count;
@@ -1478,27 +1535,36 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
           return () => composerTidy.dispose();
         }, 'sidebar-panel-tidy: composer tidy');
 
-        // One toggle, in the seat right before Send. The activity seat is
-        // single, so it is taken only while it is still free; otherwise the
-        // button falls back to the right seat (where it used to live).
-        let composerSeat = '';
-        const takeComposerSeat = (slot) => {
-          if (composerSeat !== '') return null;
-          let entries;
+        // One toggle, in the seat right before Send. The activity seat is the
+        // one the shell designs for exactly this ("a compact action after the
+        // model selector") and it is single, so it is taken only while still
+        // free — otherwise the button keeps the right seat it used to live in.
+        //
+        // Order matters: the bar renders `input.left`, then `input.right`, then
+        // `input.activity`, and an inject factory runs at render time. The
+        // right seat therefore renders *first*, so it must step aside whenever
+        // the activity seat is declared and still unoccupied; a shared "first
+        // caller wins" flag would always hand the seat to the right anchor.
+        const seatFree = (slot) => {
           try {
-            entries = ctx.slots.entriesOfSlot(slot);
+            if (typeof ctx.slots.spec === 'function' && ctx.slots.spec(slot) === undefined) return false;
+            const entries = ctx.slots.entriesOfSlot(slot);
+            return !Array.isArray(entries) || entries.length === 0;
           } catch {
-            entries = undefined;
+            return false;
           }
-          if (Array.isArray(entries) && entries.length > 0) return null;
-          composerSeat = slot;
-          return ctx.slots.register(
+        };
+        const registerComposerSeat = (slot) =>
+          ctx.slots.register(
             { name: slot, id: 'sidebar-panel-tidy', order: 900, locale: NS },
             ComposerButton,
           );
-        };
-        ctx.slots.inject(COMPOSER_SEAT, () => takeComposerSeat(COMPOSER_SEAT));
-        ctx.slots.inject(COMPOSER_SEAT_FALLBACK, () => takeComposerSeat(COMPOSER_SEAT_FALLBACK));
+        ctx.slots.inject(COMPOSER_SEAT_FALLBACK, () =>
+          seatFree(COMPOSER_SEAT) ? null : registerComposerSeat(COMPOSER_SEAT_FALLBACK),
+        );
+        ctx.slots.inject(COMPOSER_SEAT, () =>
+          seatFree(COMPOSER_SEAT) ? registerComposerSeat(COMPOSER_SEAT) : null,
+        );
 
         ctx.slots.inject('sidebar.panellist.actions', () =>
           ctx.slots.register(

@@ -44,7 +44,7 @@
 
 ## 安装
 
-需要 DSH 0.2.x（Web 端，`platform: web`）。
+需要 DSH 0.2.x 及以上（Web 端，`platform: web`；已在 0.3.0-rc.1 上验证）。
 
 从 GitHub 安装（不依赖 npm 发布，仓库里就是可直接运行的 ESM 源码，没有构建步骤）：
 
@@ -82,9 +82,9 @@ dsh plugin --profile desktop remove dsh-sidebar-panel-tidy
 
 ## 兼容性
 
-- DSH `0.2.x`，客户端插件（client-only：`index.js` 是空的 Host 壳，只为让 Loader 能挂载并在插件管理里列出）。
+- DSH `0.2.x` 及以上，客户端插件（client-only：`index.js` 是空的 Host 壳，只为让 Loader 能挂载并在插件管理里列出）。1.8 起兼容 0.3.0 把列表条目包进 `[data-slot-item]` 的渲染方式。
 - 不引入任何第三方运行时依赖，`require('react')` 由宿主提供。
-- 收纳靠的是 DSH 自己声明出来的槽位（`sidebar.panellist`、`conversation.input.left` / `.right`），不是类名哈希或条目序号；结构对不上时不动任何东西。
+- 收纳靠的是 DSH 自己声明出来的槽位（`sidebar.panellist`、`conversation.input.left` / `.right`，开关本身在 `conversation.input.activity`），不是类名哈希或条目序号；结构对不上时不动任何东西。
 - 所有改动都是可逆的样式与 `localStorage`，不回写 DSH 文件。
 
 ## 实现说明
