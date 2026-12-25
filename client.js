@@ -81,7 +81,7 @@
  */
 
 window.__ModuleLoader__.load({
-  id: 'dsh-sidebar-panel-tidy',
+  id: '@local/sidebar-panel-tidy',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -94,6 +94,85 @@ window.__ModuleLoader__.load({
     /** Legacy flag from 1.1, which hid "the first panel row" by DOM order. */
     const LEGACY_TUCK_KEY = 'dsh.sidebar-panel-tidy.plugins-tucked';
     const PLUGINS_ID = 'plugins';
+
+    // Session rows belong to the official workspace slot, not the panel list.
+    // Match its semantic state and its CSS-module suffixes, never a hash or an
+    // exact class token. Pins only draw their marker on non-archived rows;
+    // search results and project folders do not use the session-row module.
+    // A mix against the live sidebar keeps the tint in the host's own palette
+    // (including custom skins), rather than painting over their tokens.
+    const SESSION_ROW = '[data-row-key^="session:"][role="treeitem"][class*="_sessionRow"]';
+    const PINNED_ROW = ':has([class*="_pinIndicator"])';
+    const SELECTED_ROW = ':is([aria-selected="true"], [class*="_selected"])';
+    const COLORED_ROW = `${SESSION_ROW}:is(${PINNED_ROW}, ${SELECTED_ROW})`;
+    // Every session row sits inside the HoverCard anchor span; the list's 2px
+    // gap is the margin on that wrapper. Both carry the fill: the row keeps its
+    // own painted surface, while the wrapper closes the gap and side insets.
+    // :has() cannot nest, so detect the pin on the row's descendant here and
+    // only use the simple semantic selector for selection.
+    const WRAP_PINNED = `:has(> ${SESSION_ROW} [class*="_pinIndicator"])`;
+    const WRAP_SELECTED = `:has(> ${SESSION_ROW}${SELECTED_ROW})`;
+    const WRAP_COLORED = `:is(${WRAP_PINNED}, ${WRAP_SELECTED})`;
+    const ROW_SURFACE_CSS = `
+/* Two soft tints mixed from the host palette: warm grey for pins, a light
+   brand blue for the current session. Hairlines and text stay subordinate. */
+${WRAP_PINNED} {
+  --dsh-tidy-row-fill: var(--dsh-tidy-pinned-bg, color-mix(in srgb, var(--dsw-specific-sidebar-fill, transparent) 96%, var(--dsw-alias-label-primary)));
+}
+${WRAP_PINNED}:is(:hover, :has(> [class*="_menuOpen"])) {
+  --dsh-tidy-row-fill: var(--dsh-tidy-pinned-hover-bg, color-mix(in srgb, var(--dsw-specific-sidebar-fill, transparent) 93%, var(--dsw-alias-label-primary)));
+}
+${WRAP_SELECTED} {
+  --dsh-tidy-row-fill: var(--dsh-tidy-selected-bg, color-mix(in srgb, var(--dsw-specific-sidebar-fill, transparent) 91%, var(--dsw-alias-state-business-primary)));
+}
+${WRAP_SELECTED}:is(:hover, :has(> [class*="_menuOpen"])) {
+  --dsh-tidy-row-fill: var(--dsh-tidy-selected-hover-bg, color-mix(in srgb, var(--dsw-specific-sidebar-fill, transparent) 86%, var(--dsw-alias-state-business-primary)));
+}
+/* Paint the whole anchor, not just the rounded inner row: the host's row loses
+   four transparent pixels to an inset paint border and corners, which showed
+   as scallops beside a contiguous block. */
+${WRAP_COLORED} {
+  background-color: var(--dsh-tidy-row-fill);
+  border-radius: var(--dsw-radius-md);
+}
+${COLORED_ROW} {
+  background-color: var(--dsh-tidy-row-fill) !important;
+  /* The host clips row paint inside a 4px transparent inset border. Let the
+     tint cover that border too, otherwise each block has scooped side edges. */
+  background-clip: border-box !important;
+}
+/* The wrapper already covers the gap around its row. Join adjacent wrappers
+   into one block: only the outside corners stay round; no margin, height or
+   hit-target changes. */
+${WRAP_COLORED} + ${WRAP_COLORED} {
+  border-start-start-radius: 0 !important;
+  border-start-end-radius: 0 !important;
+}
+${WRAP_COLORED}:has(+ ${WRAP_COLORED}) {
+  border-end-start-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+${WRAP_COLORED}:has(+ ${WRAP_COLORED}) > ${SESSION_ROW} {
+  border-end-start-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+${WRAP_COLORED} + ${WRAP_COLORED} > ${SESSION_ROW} {
+  border-start-start-radius: 0 !important;
+  border-start-end-radius: 0 !important;
+}
+/* The ring is for a standalone selection; a row that joins a neighbour stays
+   open so the tint reads as one continuous block. */
+${SESSION_ROW}${SELECTED_ROW} {
+  box-shadow: inset 0 0 0 1px var(--dsh-tidy-selected-edge, color-mix(in srgb, var(--dsw-specific-sidebar-fill, transparent) 82%, var(--dsw-alias-state-business-primary)));
+}
+:is(${WRAP_COLORED} + ${WRAP_SELECTED}, ${WRAP_SELECTED}:has(+ ${WRAP_COLORED})) > ${SESSION_ROW} {
+  box-shadow: none;
+}
+${SESSION_ROW}${SELECTED_ROW} [class*="_title"]:not([class*="_searchResult"]) {
+  color: var(--dsh-tidy-selected-title, color-mix(in srgb, var(--dsw-alias-label-primary) 90%, var(--dsw-alias-state-business-primary)));
+  font-weight: 600;
+}
+`;
 
     /**
      * 1.6 tucks footer actions too. `sidebar.footer.action` is a separate slot
@@ -1438,6 +1517,19 @@ button:focus-visible > .dsh-setnav-grip { opacity: 0.55; }
       inject: ['slots', 'locale'],
       apply(ctx) {
         const hider = createHider(ctx);
+
+        // Only CSS on existing rows: no DOM edits to React-owned session nodes,
+        // no changes to pin storage or selection. Inline injection removes on
+        // plugin dispose, restoring the official row appearance.
+        ctx.effect(() => {
+          if (typeof document === 'undefined' || document.head === null) return;
+          const style = document.createElement('style');
+          style.dataset.plugin = 'sidebar-panel-tidy';
+          style.dataset.tidyRules = 'session-surfaces';
+          style.textContent = ROW_SURFACE_CSS;
+          document.head.appendChild(style);
+          return () => style.remove();
+        }, 'sidebar-panel-tidy: session surfaces');
 
         ctx.effect(() => {
           const disposers = Object.keys(DICT).map((locale) => ctx.locale.register(NS, locale, DICT[locale]));
